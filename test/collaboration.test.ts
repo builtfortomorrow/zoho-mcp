@@ -35,6 +35,31 @@ test("comment writes separate routing and confirmation from content and privacy"
 	);
 });
 
+test("privacy-only edits require a recipient exactly for private comments", async (t) => {
+	const { error, data, calls } = await harness(t);
+	const privateZuid = "1234567890123456789";
+	for (const change of [
+		{ isPrivate: false, privateZuid },
+		{ isPrivate: true },
+	]) {
+		assert.equal(
+			await error("edit_comment", { ...comment, ...change }),
+			"Provide privateZuid exactly when isPrivate is true",
+		);
+	}
+	await data("edit_comment", { ...comment, isPrivate: true, privateZuid });
+	assert.deepEqual(calls, [
+		{
+			mailbox: "team",
+			request: {
+				method: "PUT",
+				path: `${base}/comments/789`,
+				body: { isPrivate: true, privateZuid },
+			},
+		},
+	]);
+});
+
 test("likes, commenting and invite access use bodyless PUTs in both directions", async (t) => {
 	const { data, calls } = await harness(t);
 	for (const enabled of [true, false]) {

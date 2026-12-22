@@ -1,6 +1,7 @@
 import { z } from "zod/v4";
-import { numericId } from "./config.js";
-import { InputError, type ToolContext } from "./tools.js";
+import { numericId } from "../config.js";
+import { InputError, type ToolContext } from "../tools.js";
+import { Organize } from "../zoho/organize.js";
 
 const tagName = z.string().trim().min(1).max(200);
 const fileType = z.enum([
@@ -20,6 +21,7 @@ const fileType = z.enum([
 
 export function register(ctx: ToolContext) {
 	if (!ctx.writable) return;
+	const mail = new Organize({ request: ctx.request });
 	const { tool, box, message, confirm } = ctx;
 	const tag = {
 		...box,
@@ -36,24 +38,14 @@ export function register(ctx: ToolContext) {
 		"create_tag",
 		"Create a shared mailbox tag",
 		tag,
-		({ mailbox, tagName, tagColor }) =>
-			ctx.request(mailbox, {
-				method: "POST",
-				path: "/tags",
-				body: { tagName, tagColor },
-			}),
+		(a) => mail.createTag(a),
 		true,
 	);
 	tool(
 		"update_tag",
 		"Set the name and color of an existing shared mailbox tag",
 		{ ...tag, tagId: tagName.describe("Existing numeric tag ID or tag name") },
-		({ mailbox, tagId, tagName, tagColor }) =>
-			ctx.request(mailbox, {
-				method: "PUT",
-				path: `/tags/${encodeURIComponent(tagId)}`,
-				body: { tagName, tagColor },
-			}),
+		(a) => mail.updateTag(a),
 		true,
 	);
 
@@ -72,15 +64,10 @@ export function register(ctx: ToolContext) {
 			tagIds: z.array(numericId).min(1).max(50).optional(),
 			tagNames: z.array(tagName).min(1).max(50).optional(),
 		},
-		({ mailbox, messageId, attachmentId, add, tagIds, tagNames, fileType }) => {
-			if (Boolean(tagIds) === Boolean(tagNames))
+		(a) => {
+			if (Boolean(a.tagIds) === Boolean(a.tagNames))
 				throw new InputError("Specify exactly one tag list");
-			return ctx.request(mailbox, {
-				method: "PUT",
-				path: `/messages/${messageId}/attachments/${attachmentId}/tags/${add ? "add" : "remove"}`,
-				query: { fileType },
-				body: tagIds ? { tagIds } : { tagNames },
-			});
+			return mail.setAttachmentTags(a);
 		},
 		true,
 	);
@@ -88,12 +75,7 @@ export function register(ctx: ToolContext) {
 		"set_attachment_favorite",
 		"Mark or unmark a shared message attachment as a favorite",
 		{ ...attachment, favorite: z.boolean() },
-		({ mailbox, messageId, attachmentId, favorite, fileType }) =>
-			ctx.request(mailbox, {
-				method: "PUT",
-				path: `/messages/${messageId}/attachments/${attachmentId}/${favorite ? "favorite" : "unfavorite"}`,
-				query: { fileType },
-			}),
+		(a) => mail.setAttachmentFavorite(a),
 		true,
 	);
 
@@ -101,44 +83,36 @@ export function register(ctx: ToolContext) {
 		"mark_all_read",
 		"Mark every message in the shared mailbox as read",
 		{ ...box, ...confirm },
-		({ mailbox }) =>
-			ctx.request(mailbox, { method: "PUT", path: "/messages/read-all" }),
+		(a) => mail.markAllRead(a.mailbox),
 		true,
 	);
 	const target = { ...message, ...confirm };
-	function update(mailbox: string, messageId: string, action: string) {
-		return ctx.request(mailbox, {
-			method: "PUT",
-			path: `/messages/${messageId}/${action}`,
-		});
-	}
 	tool(
 		"set_followed",
 		"Follow or unfollow a shared message",
 		{ ...target, followed: z.boolean() },
-		(a) => update(a.mailbox, a.messageId, a.followed ? "follow" : "unfollow"),
+		(a) => mail.setFollowed(a),
 		true,
 	);
 	tool(
 		"set_liked",
 		"Like or unlike a shared message",
 		{ ...target, liked: z.boolean() },
-		(a) => update(a.mailbox, a.messageId, a.liked ? "like" : "unlike"),
+		(a) => mail.setLiked(a),
 		true,
 	);
 	tool(
 		"set_spam",
 		"Mark a shared message as spam or not spam",
 		{ ...target, spam: z.boolean() },
-		(a) => update(a.mailbox, a.messageId, a.spam ? "spam" : "notspam"),
+		(a) => mail.setSpam(a),
 		true,
 	);
 	tool(
 		"set_trashed",
 		"Move a shared message to trash or restore it from trash",
 		{ ...target, trashed: z.boolean() },
-		(a) =>
-			update(a.mailbox, a.messageId, a.trashed ? "trash" : "trash/restore"),
+		(a) => mail.setTrashed(a),
 		true,
 	);
 }

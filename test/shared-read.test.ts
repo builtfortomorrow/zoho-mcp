@@ -60,6 +60,32 @@ test("shared message filters use Zoho's zero-based start and support forward and
 	);
 });
 
+test("forward paging preserves explicit false and disabled time filtering", async (t) => {
+	const { data, calls } = await harness(t);
+	await data("list_messages_by_tag", {
+		mailbox: "team",
+		tagId: "A/B",
+		isPrev: false,
+		lastModifiedTime: "-1",
+	});
+	await data("get_tag", { mailbox: "team", tagId: "A/B" });
+	assert.deepEqual(
+		calls.map((c) => c.request),
+		[
+			{
+				path: `${base}/tags/A%2FB/messages`,
+				query: {
+					start: "0",
+					limit: "10",
+					isPrev: "false",
+					lastModifiedTime: "-1",
+				},
+			},
+			{ path: `${base}/tags/A%2FB` },
+		],
+	);
+});
+
 test("shared assignee accepts user IDs and both authenticated user aliases", async (t) => {
 	const { data, calls } = await harness(t);
 	for (const assignee of ["123", "self", "assignedToMe"]) {

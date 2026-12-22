@@ -106,6 +106,33 @@ test("shared message actions use bodyless PUTs, including trash and restore", as
 	);
 });
 
+test("organization writes check the selected shared mailbox on every call", async (t) => {
+	const { data, error, calls } = await harness(t, [
+		team,
+		{ ...team, name: "locked", id: "234", writable: false },
+		{ ...team, name: "other", id: "345" },
+	]);
+	await data("mark_all_read", { ...box, mailbox: "other" });
+	assert.equal(
+		await error("mark_all_read", { ...box, mailbox: "locked" }),
+		"Mailbox is read-only",
+	);
+	await data("mark_all_read", box);
+	assert.deepEqual(calls, [
+		{
+			mailbox: "other",
+			request: {
+				method: "PUT",
+				path: "/api/v2/sharedmailbox/345/messages/read-all",
+			},
+		},
+		{
+			mailbox: "team",
+			request: { method: "PUT", path: `${base}/messages/read-all` },
+		},
+	]);
+});
+
 test("invalid or unconfirmed writes never reach Zoho", async (t) => {
 	const { data, calls } = await harness(t);
 	await assert.rejects(data("mark_all_read", { mailbox: "team" }));

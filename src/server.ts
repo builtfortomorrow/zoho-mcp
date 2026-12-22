@@ -1,18 +1,18 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod/v4";
-import { register as collaboration } from "./collaboration.js";
 import { type Connection, numericId } from "./config.js";
-import { register as organize } from "./organize.js";
 import { PersonalMail } from "./personal.js";
 import { replyHeaders } from "./reply.js";
 import { searchShared } from "./search.js";
 import { SharedMail } from "./shared.js";
-import { register as sharedReads } from "./shared-read.js";
 import { toolError } from "./tool-error.js";
+import { register as collaboration } from "./tools/collaboration.js";
 import { register as compose } from "./tools/compose.js";
+import { register as organize } from "./tools/organize.js";
 import { register as extras } from "./tools/personal-extra.js";
 import { register as manage } from "./tools/personal-manage.js";
+import { register as sharedReads } from "./tools/shared-read.js";
 import {
 	box,
 	confirm,

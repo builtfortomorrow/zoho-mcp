@@ -1,6 +1,7 @@
 import { z } from "zod/v4";
-import { numericId } from "./config.js";
-import type { ToolContext } from "./tools.js";
+import { numericId } from "../config.js";
+import type { ToolContext } from "../tools.js";
+import { SharedRead } from "../zoho/shared-read.js";
 
 const fields = z
 	.string()
@@ -16,7 +17,8 @@ const assignee = z.union([
 ]);
 
 export function register(ctx: ToolContext) {
-	const { tool, box, message, request } = ctx;
+	const { tool, box, message } = ctx;
+	const mail = new SharedRead({ request: ctx.request });
 	const paging = {
 		offset: ctx.page.offset.describe("Zero-based start index"),
 		limit: z.int().min(1).max(200).default(10),
@@ -35,69 +37,37 @@ export function register(ctx: ToolContext) {
 		fields,
 	};
 
-	function query(input: z.output<z.ZodObject<typeof paging>>) {
-		const result: Record<string, string> = {
-			start: String(input.offset),
-			limit: String(input.limit),
-		};
-		if (input.pageToken) result.pageToken = input.pageToken;
-		if (input.isPrev !== undefined) result.isPrev = String(input.isPrev);
-		if (input.lastModifiedTime)
-			result.lastModifiedTime = input.lastModifiedTime;
-		if (input.fields) result.fields = input.fields;
-		return result;
-	}
-
 	tool(
 		"list_messages_by_tag",
 		"List shared messages by tag",
 		{ ...box, tagId, ...paging },
-		(a) =>
-			request(a.mailbox, {
-				path: `/tags/${encodeURIComponent(a.tagId)}/messages`,
-				query: query(a),
-			}),
+		(a) => mail.listMessagesByTag(a),
 	);
 	tool(
 		"list_messages_by_assignee",
 		"List shared messages assigned to a user",
 		{ ...box, assignee, ...paging },
-		(a) =>
-			request(a.mailbox, {
-				path: `/assigned/${encodeURIComponent(a.assignee)}/messages`,
-				query: query(a),
-			}),
+		(a) => mail.listMessagesByAssignee(a),
 	);
 	tool("get_tag", "Get a shared mailbox tag", { ...box, tagId, fields }, (a) =>
-		request(a.mailbox, {
-			path: `/tags/${encodeURIComponent(a.tagId)}`,
-			...(a.fields && { query: { fields: a.fields } }),
-		}),
+		mail.getTag(a),
 	);
 	tool(
 		"message_exists",
 		"Check whether a shared message exists",
 		message,
-		(a) => request(a.mailbox, { path: `/messages/${a.messageId}/exists` }),
+		(a) => mail.messageExists(a),
 	);
 	tool(
 		"get_comment",
 		"Get a shared message comment",
 		{ ...message, commentId: numericId, fields },
-		(a) =>
-			request(a.mailbox, {
-				path: `/messages/${a.messageId}/comments/${a.commentId}`,
-				...(a.fields && { query: { fields: a.fields } }),
-			}),
+		(a) => mail.getComment(a),
 	);
 	tool(
 		"list_invitees",
 		"List invitees on a shared message",
 		{ ...message, fields },
-		(a) =>
-			request(a.mailbox, {
-				path: `/messages/${a.messageId}/invitees`,
-				...(a.fields && { query: { fields: a.fields } }),
-			}),
+		(a) => mail.listInvitees(a),
 	);
 }
