@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { connections, numericId } from "../src/config.js";
-import { parseConfigJson } from "../src/config-json.js";
 import { replyHeaders } from "../src/reply.js";
+import { parseStrictJson } from "../src/strict-json.js";
 
 const box = { account: "TEAM", kind: "shared", id: "123", name: "sales" };
 function load(...entries: unknown[]) {
@@ -28,12 +28,12 @@ test("mailboxes reject repeated keys before applying permissions or defaults", (
 });
 test("key checks isolate sibling objects and ignore structure inside strings", () => {
 	const value = [{ a: '}:{"a":1,\\' }, { a: [{ a: "a" }] }];
-	assert.deepEqual(parseConfigJson(JSON.stringify(value)), value);
+	assert.deepEqual(parseStrictJson(JSON.stringify(value)), value);
 	assert.throws(
-		() => parseConfigJson('{"a":[{"x":1,"b":{},"\\u0078":2}]}'),
+		() => parseStrictJson('{"a":[{"x":1,"b":{},"\\u0078":2}]}'),
 		/Duplicate JSON key/,
 	);
-	assert.throws(() => parseConfigJson('{"a":1,}'), SyntaxError);
+	assert.throws(() => parseStrictJson('{"a":1,}'), SyntaxError);
 });
 test("mailboxes default to read only and share one OAuth client per account", () => {
 	const [a, b] = load(box, { ...box, id: "2", name: "support" });

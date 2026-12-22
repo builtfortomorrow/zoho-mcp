@@ -130,7 +130,10 @@ test("com retries GET once on HTTP 401", async () => {
 		dc: "com",
 		fetcher: async (url, init) => {
 			if (String(url) === "https://accounts.zoho.com/oauth/v2/token") {
-				return Response.json({ access_token: `fake${++refreshes}` });
+				return Response.json({
+					access_token: `fake${++refreshes}`,
+					expires_in: 3600,
+				});
 			}
 			calls++;
 			assert.equal(String(url), "https://mail.zoho.com/api/accounts");
@@ -165,7 +168,10 @@ for (const method of ["POST", "PUT"] as const) {
 			},
 			fetcher: async (url, init) => {
 				if (String(url).startsWith("https://accounts.")) {
-					return Response.json({ access_token: `fake${++refreshes}` });
+					return Response.json({
+						access_token: `fake${++refreshes}`,
+						expires_in: 3600,
+					});
 				}
 				calls.push(
 					`${init?.method} ${new Headers(init?.headers).get("authorization")}`,

@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
-import { parseConfigJson } from "./config-json.js";
 import type { Mailbox, Request } from "./core.js";
+import { parseStrictJson } from "./strict-json.js";
 import { createRequest } from "./transport.js";
 
 export const numericId = z.string().regex(/^(?:0|[1-9][0-9]{0,18})$/);
@@ -35,7 +35,7 @@ export type Connection = { mailbox: Mailbox; request: Request };
 
 export function connections(env: NodeJS.ProcessEnv): Connection[] {
 	const entries = configuration.parse(
-		parseConfigJson(env.AI_MCP_ZOHO_MAILBOXES ?? "[]"),
+		parseStrictJson(env.AI_MCP_ZOHO_MAILBOXES ?? "[]"),
 	);
 	const names = new Set<string>();
 	const targets = new Set<string>();

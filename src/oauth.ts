@@ -1,7 +1,11 @@
 import childProcess from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
-import { oauthToken, validTokenValue } from "./access-token.js";
+import {
+	oauthToken,
+	parseOAuthResponse,
+	validTokenValue,
+} from "./access-token.js";
 import { loginMode, scopes } from "./grant.js";
 
 type Client = { clientId: string; clientSecret: string };
@@ -119,7 +123,7 @@ export async function authorizeLogin(input: Client, selection = loginMode([])) {
 			}),
 		});
 		if (!response.ok) throw new Error();
-		const data: unknown = await response.json();
+		const data = parseOAuthResponse(await response.text());
 		if (
 			data &&
 			typeof data === "object" &&

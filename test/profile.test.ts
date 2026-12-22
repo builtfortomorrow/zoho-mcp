@@ -137,7 +137,7 @@ test("a grant cannot follow a remapped mailbox, changed primary or changed alias
 test("EU blocks existing clients after logout or replacement even with a cached access token", async (t) => {
 	const fetcher = t.mock.method(globalThis, "fetch", async (url: string) => {
 		if (url === "https://accounts.zoho.eu/oauth/v2/token")
-			return Response.json({ access_token: "access" });
+			return Response.json({ access_token: "access", expires_in: 3600 });
 		if (url === "https://mail.zoho.eu/api/accounts")
 			return Response.json({
 				data: [{ primaryEmailAddress: primary, accountId }],

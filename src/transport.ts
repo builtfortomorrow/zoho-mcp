@@ -1,4 +1,9 @@
-import { accessToken, oauthToken, type Token } from "./access-token.js";
+import {
+	accessToken,
+	oauthToken,
+	parseOAuthResponse,
+	type Token,
+} from "./access-token.js";
 import type { Request } from "./core.js";
 
 const maxBytes = 5 * 1024 * 1024;
@@ -76,10 +81,9 @@ async function readBytes(response: Response): Promise<Buffer> {
 	}
 }
 
-function parseJson(bytes: Buffer, preserveIds = true): unknown {
+function parseJson(bytes: Buffer): unknown {
 	try {
 		const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-		if (!preserveIds) return JSON.parse(text);
 		return JSON.parse(
 			text,
 			(_key: string, value: unknown, context?: { source?: string }) => {
@@ -168,6 +172,19 @@ export function createRequest(options: {
 	}
 
 	async function refresh(): Promise<Token> {
+		try {
+			return await requestToken();
+		} catch (error) {
+			if (error instanceof TransportError && error.source === "oauth")
+				throw error;
+			throw new TransportError({
+				message: "Zoho OAuth refresh failed",
+				source: "oauth",
+			});
+		}
+	}
+
+	async function requestToken(): Promise<Token> {
 		const started = Date.now();
 		const response = await send(`https://accounts.zoho.${dc}/oauth/v2/token`, {
 			method: "POST",
@@ -192,15 +209,14 @@ export function createRequest(options: {
 				status: response.status,
 			});
 		}
-		const data = parseJson(await readBytes(response), false);
+		const bytes = await readBytes(response);
+		const data = parseOAuthResponse(
+			new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+		);
 		const token =
 			isRecord(data) &&
 			!("error" in data) &&
-			oauthToken(
-				data.access_token,
-				"expires_in" in data ? data.expires_in : 3600,
-				started,
-			);
+			oauthToken(data.access_token, data.expires_in, started);
 		if (!token) {
 			throw new TransportError({
 				message: "Zoho OAuth refresh failed",

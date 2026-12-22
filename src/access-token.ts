@@ -1,3 +1,14 @@
+import { parseStrictJson } from "./strict-json.js";
+
+export function parseOAuthResponse(raw: string) {
+	return parseStrictJson(raw, (key, value, context) => {
+		// Check the original literal before a fractional lifetime can round to an integer.
+		if (key === "expires_in" && typeof value === "number")
+			return context?.source;
+		return value;
+	});
+}
+
 export type Token = { value: string; expiresAt: number };
 
 export function validTokenValue(value: unknown): value is string {

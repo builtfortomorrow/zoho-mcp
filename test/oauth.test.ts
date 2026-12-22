@@ -132,6 +132,8 @@ for (const [name, reply] of Object.entries({
 	error: () => Response.json({ error: "private", refresh_token: "private" }),
 	http: () => new Response("private", { status: 400 }),
 	malformed: () => new Response("private"),
+	duplicate: () =>
+		new Response('{"refresh_token":"private","refresh_token":"second"}'),
 	network: () => {
 		throw new Error("private");
 	},

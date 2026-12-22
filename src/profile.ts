@@ -2,9 +2,9 @@ import { z } from "zod/v4";
 import { AccessCache, keychainStore } from "./access-cache.js";
 import { discoverAccount } from "./account.js";
 import type { Connection } from "./config.js";
-import { parseConfigJson } from "./config-json.js";
 import type { Request } from "./core.js";
 import { decodeGrant } from "./grant.js";
+import { parseStrictJson } from "./strict-json.js";
 import { createRequest } from "./transport.js";
 
 const address = z.email().max(254);
@@ -21,7 +21,7 @@ export function readProfile(env: NodeJS.ProcessEnv): Profile {
 	const raw = env.AI_MCP_ZOHO_PROFILE;
 	if (!raw) throw new Error("Missing AI_MCP_ZOHO_PROFILE");
 	try {
-		const profile = profileSchema.parse(parseConfigJson(raw));
+		const profile = profileSchema.parse(parseStrictJson(raw));
 		const { primary, aliases, shared } = profile;
 		for (const values of [
 			["personal", ...Object.keys(shared)],

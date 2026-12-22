@@ -1,5 +1,12 @@
-export function parseConfigJson(raw: string): unknown {
-	const value: unknown = JSON.parse(raw);
+export function parseStrictJson(
+	raw: string,
+	reviver?: (
+		key: string,
+		value: unknown,
+		context?: { source?: string },
+	) => unknown,
+): unknown {
+	const value: unknown = JSON.parse(raw, reviver);
 	// Syntax is valid, but JSON.parse keeps only the last value for each key.
 	// Consume whole strings so punctuation inside a value cannot change scope.
 	const objects: Set<string>[] = [];
