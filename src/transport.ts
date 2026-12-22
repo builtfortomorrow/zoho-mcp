@@ -10,11 +10,32 @@ export interface TokenCache {
 	invalidate(value: string): Promise<void>;
 }
 
-class TransportError extends Error {}
+export class TransportError extends Error {
+	readonly source: "oauth" | "mail";
+	readonly status?: number;
+
+	constructor({
+		message,
+		source = "mail",
+		status,
+	}: {
+		message: string;
+		source?: "oauth" | "mail";
+		status?: number;
+	}) {
+		super(message);
+		this.source = source;
+		this.status = status;
+	}
+}
 
 export class OAuthRateLimitError extends TransportError {
 	constructor() {
-		super("Zoho OAuth rate limit exceeded (HTTP 400)");
+		super({
+			message: "Zoho OAuth rate limit exceeded (HTTP 400)",
+			source: "oauth",
+			status: 400,
+		});
 		this.name = "OAuthRateLimitError";
 	}
 }
@@ -30,7 +51,7 @@ function discard(response: Response) {
 async function readBytes(response: Response): Promise<Buffer> {
 	if (Number(response.headers.get("content-length")) > maxBytes) {
 		discard(response);
-		throw new TransportError("Zoho response exceeds 5 MiB");
+		throw new TransportError({ message: "Zoho response exceeds 5 MiB" });
 	}
 	if (!response.body) return Buffer.alloc(0);
 
@@ -45,7 +66,7 @@ async function readBytes(response: Response): Promise<Buffer> {
 			size += value.byteLength;
 			if (size > maxBytes) {
 				void reader.cancel().catch(() => {});
-				throw new TransportError("Zoho response exceeds 5 MiB");
+				throw new TransportError({ message: "Zoho response exceeds 5 MiB" });
 			}
 			chunks.push(value);
 		}
@@ -72,7 +93,7 @@ function parseJson(bytes: Buffer): unknown {
 			},
 		);
 	} catch {
-		throw new TransportError("Invalid Zoho JSON response");
+		throw new TransportError({ message: "Invalid Zoho JSON response" });
 	}
 }
 
@@ -87,7 +108,14 @@ function unwrap(result: unknown): unknown {
 			"code" in status &&
 			!/^2\d\d$/.test(String(status.code)))
 	) {
-		throw new TransportError("Zoho Mail rejected the request");
+		const code = isRecord(status) ? status.code : undefined;
+		throw new TransportError({
+			message: "Zoho Mail rejected the request",
+			status:
+				typeof code === "number" || typeof code === "string"
+					? Number(code)
+					: undefined,
+		});
 	}
 	return "data" in result ? result.data : result;
 }
@@ -122,7 +150,7 @@ export function createRequest(options: {
 		tokenCache,
 	} = options;
 	if (dc !== "eu" && dc !== "com") {
-		throw new TransportError("Unsupported Zoho data center");
+		throw new TransportError({ message: "Unsupported Zoho data center" });
 	}
 	let cached: Token | undefined;
 	let refreshing: Promise<Token> | undefined;
@@ -155,7 +183,11 @@ export function createRequest(options: {
 			} else {
 				discard(response);
 			}
-			throw new TransportError(`Zoho OAuth failed (HTTP ${response.status})`);
+			throw new TransportError({
+				message: `Zoho OAuth failed (HTTP ${response.status})`,
+				source: "oauth",
+				status: response.status,
+			});
 		}
 		const data = parseJson(await readBytes(response));
 		if (
@@ -163,11 +195,17 @@ export function createRequest(options: {
 			typeof data.access_token !== "string" ||
 			!data.access_token.trim()
 		) {
-			throw new TransportError("Zoho OAuth refresh failed");
+			throw new TransportError({
+				message: "Zoho OAuth refresh failed",
+				source: "oauth",
+			});
 		}
 		const lifetime = Number(data.expires_in ?? 3600);
 		if (!Number.isFinite(lifetime) || lifetime <= 0) {
-			throw new TransportError("Invalid Zoho token lifetime");
+			throw new TransportError({
+				message: "Invalid Zoho token lifetime",
+				source: "oauth",
+			});
 		}
 		const seconds = Math.min(lifetime, 3600);
 		return {
@@ -205,7 +243,7 @@ export function createRequest(options: {
 		try {
 			const url = new URL(`https://mail.zoho.${dc}${path}`);
 			if (!path.startsWith("/api/") || !url.pathname.startsWith("/api/")) {
-				throw new TransportError("Invalid Zoho Mail API path");
+				throw new TransportError({ message: "Invalid Zoho Mail API path" });
 			}
 			for (const [key, value] of Object.entries(query ?? {})) {
 				url.searchParams.set(key, value);
@@ -230,9 +268,10 @@ export function createRequest(options: {
 						await invalidate(token);
 						if (method === "GET" && attempt === 0) continue;
 					}
-					throw new TransportError(
-						`Zoho Mail failed (HTTP ${response.status})`,
-					);
+					throw new TransportError({
+						message: `Zoho Mail failed (HTTP ${response.status})`,
+						status: response.status,
+					});
 				}
 				const bytes = await readBytes(response);
 				if (binary) {
@@ -245,7 +284,9 @@ export function createRequest(options: {
 						) ||
 							[0x7b, 0x5b].includes(bytes.find((byte) => byte > 32) ?? 0))
 					) {
-						throw new TransportError("Zoho Mail rejected the request");
+						throw new TransportError({
+							message: "Zoho Mail rejected the request",
+						});
 					}
 					return bytes.toString("base64");
 				}
@@ -255,7 +296,7 @@ export function createRequest(options: {
 		} catch (error) {
 			if (error instanceof TransportError) throw error;
 			// Fetch and stream errors may include URLs, headers or message content.
-			throw new TransportError("Zoho request failed");
+			throw new TransportError({ message: "Zoho request failed" });
 		}
 	};
 }

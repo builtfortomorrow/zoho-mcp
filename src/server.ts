@@ -12,6 +12,7 @@ import { replyHeaders } from "./reply.js";
 import { searchShared } from "./search.js";
 import { SharedMail } from "./shared.js";
 import { register as sharedReads } from "./shared-read.js";
+import { toolError } from "./tool-error.js";
 import {
 	box,
 	confirm,
@@ -21,15 +22,15 @@ import {
 	toolContext,
 } from "./tools.js";
 
-async function result(run: () => unknown): Promise<CallToolResult> {
+async function result(
+	run: () => unknown,
+	write: boolean,
+): Promise<CallToolResult> {
 	try {
 		const data = await run();
 		return { content: [{ type: "text", text: JSON.stringify(data ?? null) }] };
 	} catch (error) {
-		const text =
-			error instanceof InputError
-				? error.message
-				: "Zoho request failed. Check IDs, credentials, permissions and size limits. Verify state before retrying writes.";
+		const text = toolError(error, write);
 		return { isError: true, content: [{ type: "text", text }] };
 	}
 }
@@ -98,7 +99,7 @@ export function createServer(entries: Connection[]) {
 				inputSchema,
 				annotations: { readOnlyHint: !write, destructiveHint: write },
 			},
-			(input) => result(() => run(inputSchema.parse(input))),
+			(input) => result(() => run(inputSchema.parse(input)), write),
 		);
 	}
 	tool("list_mailboxes", "List allowed aliases and capabilities", {}, () =>
