@@ -28,6 +28,35 @@ test("profile requires only a primary address", () => {
 	assert.deepEqual(readProfile(env), profile);
 });
 
+test("profile rejects escaped and nonadjacent duplicates at either level", () => {
+	for (const raw of [
+		'{"primary":"other@example.com","aliases":[],"prim\\u0061ry":"user@example.com"}',
+		'{"shared":{"support":"first@example.com"},"primary":"user@example.com","shared":{}}',
+		'{"shared":{"\\u0073upport":"first@example.com","sales":"sales@example.com","support":"support@example.com"},"primary":"user@example.com"}',
+		'{"primary":"user@example.com","shared":{"\\u005f_proto__":"alias@example.com"}}',
+	]) {
+		assert.throws(
+			() => readProfile({ AI_MCP_ZOHO_PROFILE: raw }),
+			/^Error: Invalid AI_MCP_ZOHO_PROFILE$/,
+		);
+	}
+});
+
+test("distinct objects can reuse keys and escaped names retain their grant", () => {
+	const expected = { ...profile, shared: { primary: shared.support } };
+	const stored = encodeGrant(
+		loginMode(["--manage", "primary"], expected),
+		"original",
+		expected,
+	);
+	const parsed = readProfile({
+		AI_MCP_ZOHO_PROFILE:
+			'{"shared":{"prim\\u0061ry":"support@example.com"},"aliases":["alias@example.com"],"primary":"user@example.com"}',
+	});
+	assert.deepEqual(parsed, expected);
+	assert.deepEqual(decodeGrant(stored, parsed).writable, ["primary"]);
+});
+
 test("rejects malformed profiles, invalid names and duplicate names or targets", () => {
 	for (const raw of [
 		undefined,

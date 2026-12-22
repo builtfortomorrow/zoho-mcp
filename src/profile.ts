@@ -2,6 +2,7 @@ import { z } from "zod/v4";
 import { AccessCache, keychainStore } from "./access-cache.js";
 import { discoverAccount } from "./account.js";
 import type { Connection } from "./config.js";
+import { parseConfigJson } from "./config-json.js";
 import type { Request } from "./core.js";
 import { decodeGrant } from "./grant.js";
 import { createRequest } from "./transport.js";
@@ -20,16 +21,8 @@ export function readProfile(env: NodeJS.ProcessEnv): Profile {
 	const raw = env.AI_MCP_ZOHO_PROFILE;
 	if (!raw) throw new Error("Missing AI_MCP_ZOHO_PROFILE");
 	try {
-		const input = JSON.parse(raw);
-		const profile = profileSchema.parse(input);
+		const profile = profileSchema.parse(parseConfigJson(raw));
 		const { primary, aliases, shared } = profile;
-		// Valid names and addresses contain no colons. Extra separators indicate
-		// duplicate JSON keys or keys discarded during parsing.
-		if (
-			raw.split(":").length - 1 !==
-			Object.keys(input).length + Object.keys(shared).length
-		)
-			throw new Error("Duplicate profile key");
 		for (const values of [
 			["personal", ...Object.keys(shared)],
 			[primary, ...aliases, ...Object.values(shared)],
