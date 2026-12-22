@@ -19,6 +19,17 @@ function decode(raw: string, grant: string): Token | undefined {
 	}
 }
 
+export class LoginPersistenceError extends Error {
+	constructor({ saved }: { saved: boolean }) {
+		const status = saved
+			? "Zoho login saved, but Keychain finalization failed. New permissions are active."
+			: "Could not confirm Zoho login was saved. Permissions may already have changed.";
+		super(
+			`${status} Reconnect and check list_mailboxes or run npm run logout before retrying.`,
+		);
+	}
+}
+
 export class AccessCache implements TokenCache {
 	private readonly grant: string;
 	private readonly store: typeof keychainStore;
@@ -40,13 +51,19 @@ export class AccessCache implements TokenCache {
 		return JSON.stringify({ value, expiresAt, grant: this.grant });
 	}
 
-	saveLogin(token: Token | undefined) {
-		return this.store.lock(async (mutate) => {
-			// Saving the encoded grant also clears the previous access entry.
-			await mutate("save", this.refreshToken);
-			if (token && accessToken(token.value, token.expiresAt))
-				await mutate("save-access", this.encode(token));
-		});
+	async saveLogin(token: Token | undefined) {
+		let saved = false;
+		try {
+			await this.store.lock(async (mutate) => {
+				// Saving the grant clears the previous cache and activates the new permissions.
+				await mutate("save", this.refreshToken);
+				saved = true;
+				if (token && accessToken(token.value, token.expiresAt))
+					await mutate("save-access", this.encode(token));
+			});
+		} catch {
+			throw new LoginPersistenceError({ saved });
+		}
 	}
 
 	get(refresh: () => Promise<Token>) {

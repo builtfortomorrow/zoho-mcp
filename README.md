@@ -56,6 +56,8 @@ Use `--manage personal support` for both mailboxes or `--manage-signatures perso
 
 The helper verifies the personal account before saving the grant in Keychain. It reuses the access token from login across local processes until shortly before expiry. `npm run logout` removes local login data. Disconnect running clients and revoke the grant in Zoho if you want to withdraw authorization at the provider.
 
+If Keychain reports an error after saving the grant, the new permissions can already be active. Reconnect your MCP client and check `list_mailboxes` before retrying, or run `npm run logout` to clear the local login.
+
 ### B. Environment configuration (Zoho EU or US)
 
 Use this for other platforms, multiple logins, or a shared-only setup. Obtain a refresh token using [Zoho OAuth with offline access](https://www.zoho.com/mail/help/api/using-oauth-2.html). The Zoho user needs access to each mailbox.

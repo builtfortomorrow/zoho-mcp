@@ -116,7 +116,7 @@ test("login stops at the failed write; a missing seed is recoverable on startup"
 					),
 			},
 		});
-		await assert.rejects(next.saveLogin(await refresh()), /write failed/);
+		await assert.rejects(next.saveLogin(await refresh()), /Keychain|login/);
 		if (failure === "save") {
 			assert.deepEqual(writes, ["save"]);
 			assert.equal(await store.readToken(), "refresh-fixture");

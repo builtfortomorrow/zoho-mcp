@@ -1,3 +1,4 @@
+import { LoginPersistenceError } from "./access-cache.js";
 import { withCacheLock } from "./cache-lock.js";
 import { loginMode } from "./grant.js";
 import { saveVerifiedLogin } from "./login.js";
@@ -23,11 +24,13 @@ try {
 	} else {
 		throw new Error("Unexpected command");
 	}
-} catch {
-	console.error(
-		command === "logout"
-			? "Cannot remove Zoho login from Keychain."
-			: "Zoho login failed. Check AI_MCP_ZOHO_PROFILE, mailbox selection, OAuth settings, browser account, consent and Keychain access.",
-	);
+} catch (error) {
+	if (error instanceof LoginPersistenceError) console.error(error.message);
+	else if (command === "logout")
+		console.error("Cannot remove Zoho login from Keychain.");
+	else
+		console.error(
+			"Zoho login failed. Check AI_MCP_ZOHO_PROFILE, mailbox selection, OAuth settings, browser account, consent and Keychain access.",
+		);
 	process.exitCode = 1;
 }
