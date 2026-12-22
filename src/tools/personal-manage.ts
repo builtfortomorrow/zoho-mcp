@@ -1,25 +1,24 @@
 import { z } from "zod/v4";
-import { numericId } from "./config.js";
-import { long } from "./core.js";
-import { InputError, type ToolContext } from "./tools.js";
+import { numericId } from "../config.js";
+import { InputError, type ToolContext } from "../tools.js";
+import { PersonalManage } from "../zoho/personal-manage.js";
 
 export function register(ctx: ToolContext) {
+	const manage = new PersonalManage({ request: ctx.request });
 	ctx.tool(
 		"get_folder",
 		"Get a personal folder",
 		{ ...ctx.box, folderId: numericId },
-		({ mailbox, folderId }) =>
-			ctx.request(mailbox, { path: `/folders/${folderId}` }),
+		(a) => manage.getFolder(a),
 	);
 	ctx.tool("list_labels", "List personal labels", ctx.box, ({ mailbox }) =>
-		ctx.request(mailbox, { path: "/labels" }),
+		manage.listLabels(mailbox),
 	);
 	ctx.tool(
 		"get_label",
 		"Get a personal label",
 		{ ...ctx.box, labelId: numericId },
-		({ mailbox, labelId }) =>
-			ctx.request(mailbox, { path: `/labels/${labelId}` }),
+		(a) => manage.getLabel(a),
 	);
 
 	if (!ctx.writable) return;
@@ -39,18 +38,10 @@ export function register(ctx: ToolContext) {
 			parentFolderId: numericId.optional(),
 			parentFolderPath: z.string().trim().min(1).max(1024).optional(),
 		},
-		({ mailbox, folderName, parentFolderId, parentFolderPath }) => {
-			if (parentFolderId && parentFolderPath)
+		(a) => {
+			if (a.parentFolderId && a.parentFolderPath)
 				throw new InputError("Choose one parent by ID or path");
-			return ctx.request(mailbox, {
-				path: "/folders",
-				method: "POST",
-				body: {
-					folderName,
-					...(parentFolderId && { parentFolderId: long(parentFolderId) }),
-					...(parentFolderPath && { parentFolderPath }),
-				},
-			});
+			return manage.createFolder(a);
 		},
 		true,
 	);
@@ -58,12 +49,7 @@ export function register(ctx: ToolContext) {
 		"rename_folder",
 		"Rename a personal folder",
 		{ ...write, folderId: numericId, folderName },
-		({ mailbox, folderId, folderName }) =>
-			ctx.request(mailbox, {
-				path: `/folders/${folderId}`,
-				method: "PUT",
-				body: { mode: "rename", folderName },
-			}),
+		(a) => manage.renameFolder(a),
 		true,
 	);
 	ctx.tool(
@@ -75,20 +61,13 @@ export function register(ctx: ToolContext) {
 			parentFolderId: numericId.optional(),
 			previousFolderId: numericId.optional(),
 		},
-		({ mailbox, folderId, parentFolderId, previousFolderId }) => {
+		(a) => {
+			const { folderId, parentFolderId, previousFolderId } = a;
 			if (!parentFolderId && !previousFolderId)
 				throw new InputError("Missing destination");
 			if (folderId === parentFolderId || folderId === previousFolderId)
 				throw new InputError("Invalid destination");
-			return ctx.request(mailbox, {
-				path: `/folders/${folderId}`,
-				method: "PUT",
-				body: {
-					mode: "move",
-					...(parentFolderId && { parentFolderId: long(parentFolderId) }),
-					...(previousFolderId && { previousFolderId: long(previousFolderId) }),
-				},
-			});
+			return manage.moveFolder(a);
 		},
 		true,
 	);
@@ -102,12 +81,7 @@ export function register(ctx: ToolContext) {
 		"create_label",
 		"Create a personal label",
 		{ ...write, displayName, color },
-		({ mailbox, displayName, color }) =>
-			ctx.request(mailbox, {
-				path: "/labels",
-				method: "POST",
-				body: { displayName, ...(color && { color }) },
-			}),
+		(a) => manage.createLabel(a),
 		true,
 	);
 	ctx.tool(
@@ -119,41 +93,20 @@ export function register(ctx: ToolContext) {
 			displayName: displayName.optional(),
 			color,
 		},
-		({ mailbox, labelId, displayName, color }) => {
-			if (!displayName && !color) throw new InputError("Missing label changes");
-			return ctx.request(mailbox, {
-				path: `/labels/${labelId}`,
-				method: "PUT",
-				body: {
-					...(displayName && { displayName }),
-					...(color && { color }),
-				},
-			});
+		(a) => {
+			if (!a.displayName && !a.color)
+				throw new InputError("Missing label changes");
+			return manage.updateLabel(a);
 		},
 		true,
 	);
 
 	const message = { ...ctx.message, ...ctx.confirm };
-	function update(
-		mailbox: string,
-		messageId: string,
-		changes: Record<string, unknown>,
-	) {
-		return ctx.request(mailbox, {
-			path: "/updatemessage",
-			method: "PUT",
-			body: { ...changes, messageId: [long(messageId)] },
-		});
-	}
 	ctx.tool(
 		"move_message",
 		"Move one personal message to a destination folder",
 		{ ...message, destinationFolderId: numericId },
-		({ mailbox, messageId, destinationFolderId }) =>
-			update(mailbox, messageId, {
-				mode: "moveMessage",
-				destfolderId: long(destinationFolderId),
-			}),
+		(a) => manage.moveMessage(a),
 		true,
 	);
 	ctx.tool(
@@ -163,29 +116,21 @@ export function register(ctx: ToolContext) {
 			...message,
 			flag: z.enum(["info", "important", "followup", "flag_not_set"]),
 		},
-		({ mailbox, messageId, flag }) =>
-			update(mailbox, messageId, { mode: "setFlag", flagid: flag }),
+		(a) => manage.setFlag(a),
 		true,
 	);
 	ctx.tool(
 		"set_label",
 		"Apply or remove a label on one personal message",
 		{ ...message, labelId: numericId, add: z.boolean() },
-		({ mailbox, messageId, labelId, add }) =>
-			update(mailbox, messageId, {
-				mode: add ? "applyLabel" : "removeLabel",
-				labelId: [long(labelId)],
-			}),
+		(a) => manage.setLabel(a),
 		true,
 	);
 	ctx.tool(
 		"set_personal_spam",
 		"Mark one personal message as spam or not spam",
 		{ ...message, spam: z.boolean() },
-		({ mailbox, messageId, spam }) =>
-			update(mailbox, messageId, {
-				mode: spam ? "moveToSpam" : "markNotSpam",
-			}),
+		(a) => manage.setSpam(a),
 		true,
 	);
 }

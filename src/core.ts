@@ -21,3 +21,8 @@ export type Request = (options: {
 	body?: Record<string, unknown>;
 	binary?: boolean;
 }) => Promise<unknown>;
+
+export type ScopedRequest = (
+	name: string,
+	options: Parameters<Request>[0],
+) => Promise<unknown>;

@@ -1,10 +1,10 @@
 import { z } from "zod/v4";
-import { type Connection, numericId } from "./config.js";
-import { InputError, type ToolContext } from "./tools.js";
-
-const signaturePath = "/api/accounts/signature";
+import { type Connection, numericId } from "../config.js";
+import { InputError, type ToolContext } from "../tools.js";
+import { Compose } from "../zoho/compose.js";
 
 export function register(ctx: ToolContext, entries: Connection[]) {
+	const compose = new Compose({ request: ctx.request });
 	const senders = new Map<string, string>();
 	const readers = new Map<string, Connection>();
 	const writers = new Map<string, Connection>();
@@ -38,17 +38,12 @@ export function register(ctx: ToolContext, entries: Connection[]) {
 				const fromAddress = senders.get(mailbox);
 				if (!fromAddress)
 					throw new InputError("Templates disabled for this mailbox");
-				return ctx.request(mailbox, {
-					path: "/messages",
-					method: "POST",
-					body: {
-						mode: "template",
-						fromAddress,
-						toAddress: to,
-						subject,
-						content,
-						mailFormat: "plaintext",
-					},
+				return compose.saveTemplate({
+					mailbox,
+					fromAddress,
+					to,
+					subject,
+					content,
 				});
 			},
 			true,
@@ -63,11 +58,7 @@ export function register(ctx: ToolContext, entries: Connection[]) {
 		({ mailbox, signatureId }) => {
 			const entry = readers.get(mailbox);
 			if (!entry) throw new InputError("Signatures disabled for this mailbox");
-			return entry.request({
-				path: signaturePath,
-				method: "GET",
-				...(signatureId && { query: { id: signatureId } }),
-			});
+			return compose.listSignatures(entry, signatureId);
 		},
 	);
 
@@ -90,24 +81,14 @@ export function register(ctx: ToolContext, entries: Connection[]) {
 		"create_signature",
 		"Create a signature for the authenticated user without assigning users.",
 		signature,
-		({ mailbox, name, content, position }) =>
-			writer(mailbox).request({
-				path: signaturePath,
-				method: "POST",
-				body: { name, content, position },
-			}),
+		(a) => compose.createSignature(writer(a.mailbox), a),
 		true,
 	);
 	ctx.tool(
 		"update_signature",
 		"Update an authenticated user signature without changing assignments.",
 		{ ...signature, signatureId: numericId },
-		({ mailbox, signatureId, name, content, position }) =>
-			writer(mailbox).request({
-				path: signaturePath,
-				method: "PUT",
-				body: { id: signatureId, name, content, position },
-			}),
+		(a) => compose.updateSignature(writer(a.mailbox), a),
 		true,
 	);
 }

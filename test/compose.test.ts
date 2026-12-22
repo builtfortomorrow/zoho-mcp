@@ -95,7 +95,7 @@ test("signatures use the user endpoint and preserve long IDs", async (t) => {
 });
 
 test("each signature request checks the selected alias and its own permissions", async (t) => {
-	const { error, calls } = await harness(t, [
+	const { data, error, calls } = await harness(t, [
 		verified,
 		reader,
 		locked,
@@ -120,6 +120,13 @@ test("each signature request checks the selected alias and its own permissions",
 	await error("update_signature", signature);
 	await error("list_signatures", { mailbox: "me", signatureId: "../" });
 	assert.deepEqual(calls, []);
+	await data("list_signatures", { mailbox: "locked" });
+	assert.deepEqual(calls, [
+		{
+			mailbox: "locked",
+			request: { path: "/api/accounts/signature", method: "GET" },
+		},
+	]);
 });
 
 test("tool discovery respects personal capabilities", async (t) => {

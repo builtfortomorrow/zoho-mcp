@@ -63,6 +63,32 @@ test("personal folders support creation, rename and ordered move", async (t) => 
 	);
 });
 
+test("folder writes preserve parent paths and exact sibling IDs across aliases", async (t) => {
+	const other = { ...personal, name: "other", id: "987" };
+	const { data, calls } = await harness(t, [personal, other]);
+	await data("create_folder", {
+		...write,
+		folderName: "Work",
+		parentFolderPath: "/Projects",
+	});
+	const previousFolderId = "9007199254740993";
+	await data("move_folder", {
+		...write,
+		mailbox: other.name,
+		folderId: "10",
+		previousFolderId,
+	});
+	assert.deepEqual(calls[0].request.body, {
+		folderName: "Work",
+		parentFolderPath: "/Projects",
+	});
+	assert.equal(calls[1].request.path, "/api/accounts/987/folders/10");
+	assert.equal(
+		JSON.stringify(calls[1].request.body),
+		`{"mode":"move","previousFolderId":${previousFolderId}}`,
+	);
+});
+
 test("label updates send only requested fields", async (t) => {
 	const { data, calls } = await harness(t);
 	await data("create_label", { ...write, displayName: "Work" });
