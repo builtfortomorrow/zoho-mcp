@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { MailboxRegistry } from "../src/mailbox/registry.js";
+import { toolContext } from "../src/tools.js";
 import { personal, harness as setup, team } from "./harness.js";
 
 const message = { mailbox: "team", messageId: "456" };
@@ -38,6 +40,46 @@ test("mailbox discovery only lists senders when draft authors have a choice", as
 				box.addresses,
 				writable && aliases.length ? [personal.from, ...aliases] : undefined,
 			);
+		}
+	}
+});
+
+test("mailbox discovery reports effective signature access per personal alias", async (t) => {
+	const { data } = await setup(t, [
+		{ ...team, signatures: "write" },
+		{ ...personal, signatures: "write" },
+		{ ...personal, name: "reader", signatures: "read" },
+		{ ...personal, name: "locked", writable: false, signatures: "write" },
+	]);
+	const boxes = (await data("list_mailboxes", {})) as {
+		name: string;
+		signatures?: string;
+	}[];
+	assert.deepEqual(
+		boxes.map(({ name, signatures }) => [name, signatures]),
+		[
+			["team", undefined],
+			["me", "write"],
+			["reader", "read"],
+			["locked", "read"],
+		],
+	);
+});
+
+test("tool discovery limits mailbox-specific reads to configured kinds", async (t) => {
+	for (const box of [personal, team]) {
+		const { client } = await setup(t, [{ ...box, writable: false }]);
+		const { tools } = await client.listTools();
+		const names = new Set(tools.map(({ name }) => name));
+		assert.ok(names.has("get_message"));
+		assert.equal(names.has("list_folders"), box.kind === "personal");
+		for (const name of [
+			"get_mailbox_counts",
+			"get_message_timeline",
+			"list_comments",
+			"list_tags",
+		]) {
+			assert.equal(names.has(name), box.kind === "shared", name);
 		}
 	}
 });
@@ -151,9 +193,90 @@ test("invalid resource IDs are rejected before any request", async (t) => {
 		await error("set_archived", { ...archive, messageId, confirm: true });
 	}
 	await error("get_message", { ...message, mailbox: "me", folderId: "1/2" });
-	await error("download_attachment", { ...message, attachmentId: "abc" });
+	for (const attachmentId of ["abc", "01", "12345678901234567890"]) {
+		assert.match(
+			await error("download_attachment", { ...message, attachmentId }),
+			/numeric attachmentId.*list_attachments/i,
+		);
+	}
 	await error("set_tag", { ...message, tagId: "-1", add: true, confirm: true });
 	assert.deepEqual(calls, []);
+});
+
+test("attachment downloads preserve personal IDs and long shared IDs", async (t) => {
+	const { data, calls } = await setup(
+		t,
+		[team, personal],
+		async ({ binary }) => (binary ? "YQ==" : { content: "Yg==" }),
+	);
+	assert.deepEqual(
+		await data("download_attachment", {
+			...message,
+			mailbox: "me",
+			folderId: "1",
+			attachmentId: "abc_1-A",
+		}),
+		{ base64: "YQ==" },
+	);
+	const attachmentId = "1234567890123456789";
+	assert.deepEqual(
+		await data("download_attachment", { ...message, attachmentId }),
+		{ content: "Yg==" },
+	);
+	assert.deepEqual(
+		calls.map(({ request }) => request.path),
+		[
+			"/api/accounts/789/folders/1/messages/456/attachments/abc_1-A",
+			`${sharedPath}/456/attachments/${attachmentId}`,
+		],
+	);
+});
+
+test("mixed configurations reject cross-kind reads and writes before requests", async (t) => {
+	const { calls, error } = await setup(t, [team, personal]);
+	await error("list_folders", { mailbox: "team" });
+	await error("list_tags", { mailbox: "me" });
+	await error("assign_message", {
+		...message,
+		mailbox: "me",
+		assignee: "42",
+		confirm: true,
+	});
+	await error("create_folder", {
+		mailbox: "team",
+		folderName: "Review",
+		confirm: true,
+	});
+	assert.deepEqual(calls, []);
+});
+
+test("toolContext guards kind, writes and paths via the mailbox registry", async () => {
+	const calls: string[] = [];
+	const context = toolContext(
+		"shared",
+		new MailboxRegistry({
+			entries: [personal, { ...team, writable: false }].map((mailbox) => ({
+				mailbox,
+				request: async ({ path }) => calls.push(path),
+			})),
+		}),
+		() => {},
+	);
+	assert.equal(context.writable, false);
+	await assert.rejects(
+		context.request("me", { path: "/counts" }),
+		/Expected configured shared mailbox/,
+	);
+	await assert.rejects(
+		context.request("team", { path: "/tags", method: "POST" }),
+		/read-only/,
+	);
+	await assert.rejects(
+		context.request("team", { path: "/../other" }),
+		/Invalid resource path/,
+	);
+	await context.request("team", { path: "/counts" });
+	assert.deepEqual(calls, ["/api/v2/sharedmailbox/123/counts"]);
 });
 
 test("confirmed shared archive uses only the selected connection", async (t) => {

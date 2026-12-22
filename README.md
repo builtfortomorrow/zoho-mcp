@@ -93,7 +93,7 @@ For clients that use `mcpServers`, replace the path below with the absolute path
 
 Make sure the client passes the required environment variables to the child process. Use the absolute path to Node if your desktop client cannot find it.
 
-1. Call `list_mailboxes` with `{}` and check the names and write permissions. This does not verify shared mailbox access.
+1. Call `list_mailboxes` with `{}` to check each alias, write permissions, draft access and, when available, signature access (`read` or `write`). This does not verify shared mailbox access. A tool appears if at least one configured mailbox supports it; permissions are checked again for the selected alias.
 2. Call `list_messages` with `{"mailbox":"support","view":"unread","limit":5}` to test a shared mailbox. For personal mail, call `list_folders` first, then pass `folderId` instead of `view`.
 3. Read one result with `get_message` using `mailbox`, `messageId` and, for personal mail, `folderId`.
 

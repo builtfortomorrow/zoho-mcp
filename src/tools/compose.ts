@@ -1,26 +1,16 @@
 import { z } from "zod/v4";
-import { type Connection, numericId } from "../config.js";
+import { numericId } from "../config.js";
+import type { MailboxRegistry } from "../mailbox/registry.js";
 import { InputError, type ToolContext } from "../tools.js";
 import { Compose } from "../zoho/compose.js";
 
-export function register(ctx: ToolContext, entries: Connection[]) {
+export function register(ctx: ToolContext, registry: MailboxRegistry) {
 	const compose = new Compose({ request: ctx.request });
-	const senders = new Map<string, string>();
-	const readers = new Map<string, Connection>();
-	const writers = new Map<string, Connection>();
-	for (const entry of entries) {
-		const { kind, name, writable, from, signatures } = entry.mailbox;
-		if (kind !== "personal") continue;
-		if (writable && from) senders.set(name, from);
-		// Signatures belong to the authenticated user, outside the account path.
-		if (signatures === "read" || signatures === "write")
-			readers.set(name, entry);
-		if (signatures === "write" && writable) writers.set(name, entry);
-	}
+	const capabilities = registry.list();
 
 	const write = { ...ctx.box, ...ctx.confirm };
 	const content = z.string().min(1).max(50000);
-	if (senders.size) {
+	if (capabilities.some((m) => m.personalDraft)) {
 		ctx.tool(
 			"save_personal_template",
 			"Save a plain-text template with the configured sender. Never sends mail.",
@@ -35,7 +25,8 @@ export function register(ctx: ToolContext, entries: Connection[]) {
 				content,
 			},
 			({ mailbox, to, subject, content }) => {
-				const fromAddress = senders.get(mailbox);
+				const fromAddress = registry.resolve(mailbox, true, "personal").mailbox
+					.from;
 				if (!fromAddress)
 					throw new InputError("Templates disabled for this mailbox");
 				return compose.saveTemplate({
@@ -50,19 +41,20 @@ export function register(ctx: ToolContext, entries: Connection[]) {
 		);
 	}
 
-	if (!readers.size) return;
+	if (!capabilities.some((m) => m.signatures)) return;
 	ctx.tool(
 		"list_signatures",
 		"List authenticated user signatures or get one by signatureId.",
 		{ ...ctx.box, signatureId: numericId.optional() },
 		({ mailbox, signatureId }) => {
-			const entry = readers.get(mailbox);
-			if (!entry) throw new InputError("Signatures disabled for this mailbox");
+			const entry = registry.resolve(mailbox, false, "personal");
+			if (!entry.mailbox.signatures)
+				throw new InputError("Signatures disabled for this mailbox");
 			return compose.listSignatures(entry, signatureId);
 		},
 	);
 
-	if (!writers.size) return;
+	if (!capabilities.some((m) => m.signatures === "write")) return;
 	const signature = {
 		...write,
 		name: z.string().trim().min(1).max(255),
@@ -72,8 +64,8 @@ export function register(ctx: ToolContext, entries: Connection[]) {
 			.describe("0 below quoted text, 1 above"),
 	};
 	function writer(mailbox: string) {
-		const entry = writers.get(mailbox);
-		if (!entry)
+		const entry = registry.resolve(mailbox, true, "personal");
+		if (entry.mailbox.signatures !== "write")
 			throw new InputError("Signature changes disabled for this mailbox");
 		return entry;
 	}

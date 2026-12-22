@@ -1,8 +1,9 @@
 import { z } from "zod/v4";
-import { type Connection, numericId } from "./config.js";
+import { numericId } from "./config.js";
 import type { Mailbox, Request } from "./core.js";
+import { InputError, type MailboxRegistry } from "./mailbox/registry.js";
 
-export class InputError extends Error {}
+export { InputError };
 
 export const box = {
 	mailbox: z
@@ -23,7 +24,7 @@ export const confirm = {
 		.describe("Only after explicit approval of this action"),
 };
 
-type Tool = <S extends z.ZodRawShape>(
+export type Tool = <S extends z.ZodRawShape>(
 	name: string,
 	description: string,
 	shape: S,
@@ -35,26 +36,19 @@ export type ToolContext = ReturnType<typeof toolContext>;
 
 export function toolContext(
 	kind: Mailbox["kind"],
-	entries: Connection[],
+	registry: MailboxRegistry,
 	tool: Tool,
 ) {
-	const allowed = new Map(
-		entries
-			.filter((e) => e.mailbox.kind === kind)
-			.map((e) => [e.mailbox.name, e]),
-	);
 	return {
 		tool,
 		box,
 		message,
 		page,
 		confirm,
-		writable: [...allowed.values()].some((e) => e.mailbox.writable),
+		writable: registry.hasWritable(kind),
 		async request(name: string, options: Parameters<Request>[0]) {
-			const entry = allowed.get(name);
-			if (!entry) throw new InputError(`Expected configured ${kind} mailbox`);
-			if ((options.method ?? "GET") !== "GET" && !entry.mailbox.writable)
-				throw new InputError("Mailbox is read-only");
+			const write = (options.method ?? "GET") !== "GET";
+			const entry = registry.resolve(name, write, kind);
 			const base =
 				kind === "personal"
 					? `/api/accounts/${entry.mailbox.id}`
