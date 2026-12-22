@@ -54,7 +54,7 @@ npm run login -- --manage support
 
 Use `--manage personal support` for both mailboxes or `--manage-signatures personal` for personal management including signature edits. Run `npm run login` with no flags to return to read-only mode.
 
-The helper stores the grant and cached access token in Keychain. `npm run logout` removes local login data. Disconnect running clients and revoke the grant in Zoho if you want to withdraw authorization at the provider.
+The helper verifies the personal account before saving the grant in Keychain. It reuses the access token from login across local processes until shortly before expiry. `npm run logout` removes local login data. Disconnect running clients and revoke the grant in Zoho if you want to withdraw authorization at the provider.
 
 ### B. Environment configuration (Zoho EU or US)
 

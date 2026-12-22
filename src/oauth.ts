@@ -1,6 +1,7 @@
 import childProcess from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
+import { oauthToken, validTokenValue } from "./access-token.js";
 import { loginMode, scopes } from "./grant.js";
 
 type Client = { clientId: string; clientSecret: string };
@@ -85,10 +86,7 @@ function requestCode(login: URL, state: string): Promise<string> {
 	});
 }
 
-export async function authorize(
-	input: Client,
-	selection = loginMode([]),
-): Promise<string> {
+export async function authorizeLogin(input: Client, selection = loginMode([])) {
 	const state = randomBytes(32).toString("base64url");
 	const verifier = randomBytes(32).toString("base64url");
 	const login = new URL("/oauth/v2/auth", accounts);
@@ -105,6 +103,7 @@ export async function authorize(
 	}).toString();
 
 	const code = await requestCode(login, state);
+	const started = Date.now();
 	try {
 		const response = await fetch(`${accounts}/oauth/v2/token`, {
 			method: "POST",
@@ -126,10 +125,16 @@ export async function authorize(
 			typeof data === "object" &&
 			!("error" in data) &&
 			"refresh_token" in data &&
-			typeof data.refresh_token === "string" &&
-			data.refresh_token.trim()
+			validTokenValue(data.refresh_token)
 		) {
-			return data.refresh_token;
+			return {
+				refreshToken: data.refresh_token,
+				token: oauthToken(
+					"access_token" in data ? data.access_token : undefined,
+					"expires_in" in data ? data.expires_in : undefined,
+					started,
+				),
+			};
 		}
 	} catch {
 		// Network and JSON errors can contain credentials or response fragments.

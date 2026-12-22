@@ -1,8 +1,8 @@
 import { withCacheLock } from "./cache-lock.js";
-import { encodeGrant, loginMode } from "./grant.js";
-import { authorize } from "./oauth.js";
-import { credentials, organization, readProfile } from "./profile.js";
-import { createRequest } from "./transport.js";
+import { loginMode } from "./grant.js";
+import { saveVerifiedLogin } from "./login.js";
+import { authorizeLogin } from "./oauth.js";
+import { credentials, readProfile } from "./profile.js";
 
 const command = process.argv[2];
 try {
@@ -15,14 +15,8 @@ try {
 		const client = credentials(process.env);
 		const profile = readProfile(process.env);
 		const selection = loginMode(process.argv.slice(3), profile);
-		const refreshToken = await authorize(client, selection);
-		const grant = encodeGrant(selection, refreshToken, profile);
-		// Check identity before persisting a grant from a possibly unrelated browser session.
-		await organization(
-			createRequest({ ...client, dc: "eu", refreshToken }),
-			profile,
-		);
-		await withCacheLock((mutate) => mutate("save", grant));
+		const exchange = await authorizeLogin(client, selection);
+		await saveVerifiedLogin({ client, profile, selection, ...exchange });
 		console.log(
 			`Zoho EU login saved in Keychain (${selection.mode}; writable: ${selection.writable.join(", ") || "none"}). Shared mailbox access has not been tested.`,
 		);

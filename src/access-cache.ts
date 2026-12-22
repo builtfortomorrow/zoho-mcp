@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { accessToken } from "./access-token.js";
 import { withCacheLock } from "./cache-lock.js";
 import { readAccess, readToken } from "./keychain.js";
 import type { Token, TokenCache } from "./transport.js";
@@ -12,17 +13,7 @@ export const keychainStore = {
 function decode(raw: string, grant: string): Token | undefined {
 	try {
 		const item = JSON.parse(raw);
-		if (
-			item?.grant === grant &&
-			typeof item.value === "string" &&
-			item.value.length > 0 &&
-			!/[^\x21-\x7e]/.test(item.value) &&
-			Number.isFinite(item.expiresAt) &&
-			item.expiresAt > Date.now() &&
-			item.expiresAt <= Date.now() + 3_600_000
-		) {
-			return { value: item.value, expiresAt: item.expiresAt };
-		}
+		if (item?.grant === grant) return accessToken(item.value, item.expiresAt);
 	} catch {
 		// Treat malformed Keychain data as a miss, never log it.
 	}
@@ -45,6 +36,19 @@ export class AccessCache implements TokenCache {
 			.digest("hex");
 	}
 
+	private encode({ value, expiresAt }: Token) {
+		return JSON.stringify({ value, expiresAt, grant: this.grant });
+	}
+
+	saveLogin(token: Token | undefined) {
+		return this.store.lock(async (mutate) => {
+			// Saving the encoded grant also clears the previous access entry.
+			await mutate("save", this.refreshToken);
+			if (token && accessToken(token.value, token.expiresAt))
+				await mutate("save-access", this.encode(token));
+		});
+	}
+
 	get(refresh: () => Promise<Token>) {
 		return this.store.lock(async (mutate) => {
 			// Login and logout take the same lock. Never repopulate a retired grant.
@@ -56,11 +60,10 @@ export class AccessCache implements TokenCache {
 				if (cached) return cached;
 				await mutate("remove-access");
 			}
-			const token = await refresh();
-			await mutate(
-				"save-access",
-				JSON.stringify({ ...token, grant: this.grant }),
-			);
+			const fresh = await refresh();
+			const token = accessToken(fresh.value, fresh.expiresAt);
+			if (!token) throw new Error("Invalid Zoho access token");
+			await mutate("save-access", this.encode(token));
 			return token;
 		});
 	}

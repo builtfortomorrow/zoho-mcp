@@ -225,6 +225,55 @@ test("refreshes before expiry and recovers after OAuth failure", async (t) => {
 	assert.equal(refreshes, 3);
 });
 
+test("a slow cache write cannot send a token past its safety boundary", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: 1000 });
+	let calls = 0;
+	const request = createRequest({
+		...config,
+		fetcher: async () => {
+			calls++;
+			return Response.json({ access_token: "fixture", expires_in: 1 });
+		},
+		tokenCache: {
+			async get(refresh) {
+				const token = await refresh();
+				t.mock.timers.tick(900);
+				return token;
+			},
+			async invalidate() {},
+		},
+	});
+	await assert.rejects(request({ path }), /Invalid Zoho access token/);
+	assert.equal(calls, 1);
+});
+
+test("malformed OAuth responses cannot become Mail authorization headers", async () => {
+	for (const fields of [
+		...["", "a b", "a\n", "\t", "a\u007f", "é", 1e17, ["a"]].map(
+			(access_token) => ({ access_token }),
+		),
+		...[null, true, [60], 0, -1, 0.1, "1e2", " 60", "Infinity"].map(
+			(expires_in) => ({ expires_in }),
+		),
+		{ error: "private" },
+	]) {
+		let calls = 0;
+		const request = createRequest({
+			...config,
+			fetcher: async () => {
+				calls++;
+				return Response.json({
+					access_token: "fixture",
+					expires_in: 60,
+					...fields,
+				});
+			},
+		});
+		await assert.rejects(request({ path }), /OAuth refresh failed/);
+		assert.equal(calls, 1);
+	}
+});
+
 test("OAuth lifetime is capped at one hour before the early refresh margin", async (t) => {
 	t.mock.timers.enable({ apis: ["Date"], now: 1000 });
 	let refreshes = 0;

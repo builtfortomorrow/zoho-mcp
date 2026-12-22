@@ -1,8 +1,9 @@
+import { accessToken, oauthToken, type Token } from "./access-token.js";
 import type { Request } from "./core.js";
 
 const maxBytes = 5 * 1024 * 1024;
 
-export type Token = { value: string; expiresAt: number };
+export type { Token } from "./access-token.js";
 
 export interface TokenCache {
 	get(refresh: () => Promise<Token>): Promise<Token>;
@@ -75,10 +76,12 @@ async function readBytes(response: Response): Promise<Buffer> {
 	}
 }
 
-function parseJson(bytes: Buffer): unknown {
+function parseJson(bytes: Buffer, preserveIds = true): unknown {
 	try {
+		const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+		if (!preserveIds) return JSON.parse(text);
 		return JSON.parse(
-			new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+			text,
 			(_key: string, value: unknown, context?: { source?: string }) => {
 				// Node 24 exposes the original literal before IEEE-754 rounding.
 				if (
@@ -189,35 +192,34 @@ export function createRequest(options: {
 				status: response.status,
 			});
 		}
-		const data = parseJson(await readBytes(response));
-		if (
-			!isRecord(data) ||
-			typeof data.access_token !== "string" ||
-			!data.access_token.trim()
-		) {
+		const data = parseJson(await readBytes(response), false);
+		const token =
+			isRecord(data) &&
+			!("error" in data) &&
+			oauthToken(
+				data.access_token,
+				"expires_in" in data ? data.expires_in : 3600,
+				started,
+			);
+		if (!token) {
 			throw new TransportError({
 				message: "Zoho OAuth refresh failed",
 				source: "oauth",
 			});
 		}
-		const lifetime = Number(data.expires_in ?? 3600);
-		if (!Number.isFinite(lifetime) || lifetime <= 0) {
-			throw new TransportError({
-				message: "Invalid Zoho token lifetime",
-				source: "oauth",
-			});
-		}
-		const seconds = Math.min(lifetime, 3600);
-		return {
-			value: data.access_token,
-			expiresAt: started + (seconds - Math.min(60, seconds / 10)) * 1000,
-		};
+		return token;
 	}
 
 	async function loadToken() {
 		const token = await (tokenCache ? tokenCache.get(refresh) : refresh());
-		cached = token;
-		return token;
+		// The token may have expired while waiting for the cache write.
+		cached = accessToken(token.value, token.expiresAt);
+		if (!cached)
+			throw new TransportError({
+				message: "Invalid Zoho access token",
+				source: "oauth",
+			});
+		return cached;
 	}
 
 	async function getToken() {
