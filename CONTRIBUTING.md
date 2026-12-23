@@ -8,7 +8,9 @@ npm run lint
 npm test
 ```
 
-`npm test` builds the TypeScript sources and runs the tests with simulated Zoho responses. No login or mailbox credentials are required. Leave loopback port `53682` free for OAuth tests. Native lock tests require Swift on macOS and are skipped elsewhere.
+`npm test` builds the TypeScript sources and runs the tests with simulated Zoho responses. No login or mailbox credentials are required. Leave loopback port `53682` free for OAuth tests.
+
+CI runs on Ubuntu for pull requests and pushes to `main`. Before submitting changes to Keychain storage or locking, run `npm test` locally on macOS with Swift installed. The two native lock tests are skipped on other platforms.
 
 ## Making a change
 
