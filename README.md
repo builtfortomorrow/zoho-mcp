@@ -80,7 +80,30 @@ Start with `ZohoMail.messages.READ`, adding `ZohoMail.folders.READ` and `ZohoMai
 
 ## Connect your client
 
-For clients that use `mcpServers`, replace the path below with the absolute path to the build. **Remove `--eu` for method B**, even if your data center is in Europe. The flag selects browser login, not just a region.
+Replace the example path with the absolute path to `dist/src/index.js` in your checkout. **Remove `--eu` for method B**, even if your data center is in Europe. The flag selects browser login, not just a region.
+
+The examples assume the server process inherits the environment variables from your chosen method. Desktop apps may not inherit your shell environment. In that case, configure your secret manager to launch the server with the required variables. Use the absolute path to Node if the client cannot find it.
+
+### OpenCode
+
+Merge the `zoho-mail` entry into `mcp.servers` in your [OpenCode configuration](https://opencode.ai/docs/mcp-servers).
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "zoho-mail": {
+        "type": "local",
+        "command": ["node", "/absolute/path/to/zoho-mcp/dist/src/index.js", "--eu"]
+      }
+    }
+  }
+}
+```
+
+### Claude Desktop and Cursor
+
+In Claude Desktop, edit `claude_desktop_config.json`. In Cursor, open the MCP settings and edit the global `mcp.json`. Both use the following configuration. If `mcpServers` already exists, add only the `zoho-mail` entry.
 
 ```json
 {
@@ -93,10 +116,12 @@ For clients that use `mcpServers`, replace the path below with the absolute path
 }
 ```
 
-Make sure the client passes the required environment variables to the child process. Use the absolute path to Node if your desktop client cannot find it.
+### Verify the connection
 
-1. Call `list_mailboxes` with `{}` to check each alias, write permissions, draft access and, when available, signature access (`read` or `write`). This does not verify shared mailbox access. A tool appears if at least one configured mailbox supports it; permissions are checked again for the selected alias.
-2. Call `list_messages` with `{"mailbox":"support","view":"unread","limit":5}` to test a shared mailbox. For personal mail, call `list_folders` first, then pass `folderId` instead of `view`.
+Reconnect the server in your client. The examples below use the `support` mailbox from the sample configuration.
+
+1. Call `list_mailboxes` with `{}` to see configured aliases, write permissions, draft access and, when available, signature access (`read` or `write`). This lists local settings, not proof of mailbox access. In method B it does not test OAuth credentials. A tool appears if at least one configured mailbox supports it; permissions are checked again for the selected alias.
+2. Call `list_messages` with `{"mailbox":"support","view":"unread","limit":5}` to test a shared mailbox. For personal mail, call `list_folders` with `{"mailbox":"personal"}`, then `list_messages` with `{"mailbox":"personal","folderId":"123456789","limit":5}` using a returned folder ID.
 3. Read one result with `get_message` using `mailbox`, `messageId` and, for personal mail, `folderId`.
 
 ## Limits and safety
@@ -108,6 +133,8 @@ Make sure the client passes the required environment variables to the child proc
 - The server accepts up to 5 MiB per Zoho response, before it converts binary attachments to base64. If OAuth is rate-limited, wait before reconnecting rather than repeatedly restarting.
 
 ## Development
+
+See [Contributing](CONTRIBUTING.md) for the development workflow, [Security](SECURITY.md) for private reporting and the [changelog](CHANGELOG.md) for release notes.
 
 ```sh
 npm run lint
